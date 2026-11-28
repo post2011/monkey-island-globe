@@ -156,6 +156,7 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   scene.add(root);
   sun.target.position.set(0, 0, 0);
   scene.add(sun.target);
+  monkey = setupMonkey(root);
 
   const r = sphere.radius;
   controls.target.set(0, r * 0.05, 0);
@@ -192,7 +193,96 @@ function resize() {
 addEventListener("resize", resize);
 resize();
 
+// ---------- the monkey: walks the beach, stops now and then to wave ----------
+// Coastline radius, same formula used to build the island in Blender.
+const coastRadius = (th) => 10 * (1 + 0.10 * Math.sin(3 * th + 0.5) + 0.05 * Math.sin(5 * th + 1.3) + 0.03 * Math.sin(7 * th));
+const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const rand = (a, b) => a + Math.random() * (b - a);
+let monkey = null;
+
+function setupMonkey(root) {
+  const node = root.getObjectByName("MonkeyRoot");
+  const island = root.getObjectByName("Island");
+  if (!node || !island) return null;
+  const part = (n) => root.getObjectByName(n);
+  const legL = part("MonkeyLegL"), legR = part("MonkeyLegR");
+  const armL = part("MonkeyArmL"), armR = part("MonkeyArmR");
+  const tail = part("MonkeyTail"), body = part("MonkeyBody");
+  const parent = node.parent;
+  scene.updateMatrixWorld(true);
+
+  // Sample a loop around the beach and drop each point onto the sand.
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  const N = 720, BEACH = 0.89, pts = [], cum = [0];
+  for (let i = 0; i < N; i++) {
+    const th = (i / N) * Math.PI * 2;
+    const r = coastRadius(th) * BEACH;
+    const x = r * Math.cos(th), z = -r * Math.sin(th);   // Blender (x, y) -> glTF (x, -y)
+    ray.set(parent.localToWorld(new THREE.Vector3(x, 60, z)), down);
+    const hit = ray.intersectObject(island, true)[0];
+    pts.push(new THREE.Vector3(x, hit ? parent.worldToLocal(hit.point.clone()).y : 0.3, z));
+  }
+  for (let i = 1; i <= N; i++) cum.push(cum[i - 1] + pts[i - 1].distanceTo(pts[i % N]));
+  const loop = cum[N];
+
+  function sample(d) {
+    d = ((d % loop) + loop) % loop;
+    let lo = 0, hi = N;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= d) lo = mid; else hi = mid; }
+    const a = pts[lo], b = pts[(lo + 1) % N];
+    const t = (d - cum[lo]) / (cum[lo + 1] - cum[lo]);
+    return { pos: a.clone().lerp(b, t), dir: b.clone().sub(a).normalize() };
+  }
+
+  const SPEED = 1.3;          // metres per second
+  const STRIDE = 1.1;         // metres per full step cycle
+  let dist = 0, phase = 0, yaw = 0;
+  let state = "walk", timer = rand(5, 9);
+  let walkW = 1, waveW = 0, time = 0;
+  const camLocal = new THREE.Vector3();
+
+  return {
+    update(dt) {
+      time += dt;
+      timer -= dt;
+      if (state === "walk" && timer <= 0) { state = "wave"; timer = rand(2.4, 3.4); }
+      else if (state === "wave" && timer <= 0) { state = "walk"; timer = rand(6, 11); }
+
+      const walking = state === "walk";
+      walkW += ((walking ? 1 : 0) - walkW) * Math.min(1, dt * 6);
+      waveW += ((walking ? 0 : 1) - waveW) * Math.min(1, dt * 5);
+
+      dist += SPEED * walkW * dt;
+      phase += (SPEED * walkW * dt / STRIDE) * Math.PI * 2;
+      const { pos, dir } = sample(dist);
+
+      // face along the path while walking, toward the viewer while waving
+      let targetYaw = Math.atan2(dir.x, dir.z);
+      if (!walking) {
+        parent.worldToLocal(camLocal.copy(camera.position));
+        targetYaw = Math.atan2(camLocal.x - pos.x, camLocal.z - pos.z);
+      }
+      yaw += angleDiff(yaw, targetYaw) * Math.min(1, dt * 5);
+      node.rotation.set(0, yaw, 0);
+
+      const s = Math.sin(phase);
+      node.position.set(pos.x, pos.y + Math.abs(s) * 0.12 * walkW, pos.z);
+      legL.rotation.x = s * 0.6 * walkW;
+      legR.rotation.x = -s * 0.6 * walkW;
+      armL.rotation.x = -s * 0.5 * walkW;
+      armR.rotation.x = s * 0.5 * walkW;
+      armR.rotation.z = waveW * (2.5 + 0.35 * Math.sin(time * 10));
+      body.rotation.z = s * 0.05 * walkW + waveW * 0.08 * Math.sin(time * 5);
+      tail.rotation.z = Math.sin(time * 3) * 0.25;
+    },
+  };
+}
+
+const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (monkey && !reduceMotion) monkey.update(dt);
   controls.update();
   renderer.render(scene, camera);
 });
