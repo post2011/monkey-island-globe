@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monkey Island Globe</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700&display=swap">
+<style>
+  /* Layout: one full-screen stage; the globe fills it, a small caption floats top-left, a hint pill bottom-center */
+  :root {
+    --sky-top: #8fd3ff;
+    --sky-bottom: #e9f8ff;
+    --ink: #10324a;
+    --ink-soft: #3d6680;
+    --pill: rgba(255, 255, 255, 0.72);
+    --pill-edge: rgba(16, 50, 74, 0.12);
+    --font-display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+    --font-body: "Nunito", system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --sky-top: #0b1b3a; --sky-bottom: #24467a; --ink: #eaf6ff; --ink-soft: #a9c8e6;
+      --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16); color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --sky-top: #0b1b3a; --sky-bottom: #24467a; --ink: #eaf6ff; --ink-soft: #a9c8e6;
+    --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16); color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom));
+    color: var(--ink);
+    font-family: var(--font-body);
+    overflow: hidden;
+  }
+  .stage { position: fixed; inset: 0; }
+  .stage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .stage canvas:active { cursor: grabbing; }
+  .stage canvas:focus-visible { outline: 3px solid var(--ink-soft); outline-offset: -3px; }
+  .caption {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 20px);
+    left: max(16px, env(safe-area-inset-left, 0px));
+    right: max(16px, env(safe-area-inset-right, 0px));
+    pointer-events: none;
+  }
+  .caption h1 {
+    margin: 0; font-family: var(--font-display); font-weight: 600;
+    font-size: clamp(1.5rem, 4vw, 2.25rem); letter-spacing: 0.01em; text-wrap: balance;
+  }
+  .caption p { margin: 4px 0 0; color: var(--ink-soft); font-size: 0.95rem; }
+  .hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    padding: 8px 16px; border-radius: 999px;
+    background: var(--pill); border: 1px solid var(--pill-edge);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-weight: 700; font-size: 0.85rem; white-space: nowrap;
+    transition: opacity 0.6s;
+  }
+  .hint.faded { opacity: 0.35; }
+  .loading {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    font-family: var(--font-display); font-size: 1.1rem; color: var(--ink-soft);
+    pointer-events: none;
+  }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .hint { transition: none; } }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"></div>
+<div class="caption">
+  <h1>Monkey Island Globe</h1>
+  <p>A palm-tree island in a glass orb</p>
+</div>
+<div class="loading" id="loading">Filling the globe…</div>
+<div class="hint" id="hint">Drag to spin · scroll or pinch to zoom</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const MODEL_URL = "island_orb.glb";
+const stage = document.getElementById("stage");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.tabIndex = 0;
+renderer.domElement.setAttribute("aria-label", "3D glass globe with a tropical island. Drag to rotate.");
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.autoRotate = !reduceMotion;
+controls.autoRotateSpeed = 0.8;
+controls.maxPolarAngle = Math.PI * 0.46;  // keep the view above sea level
+controls.minPolarAngle = Math.PI * 0.12;
+
+scene.add(new THREE.HemisphereLight(0xdff4ff, 0x8a6a3a, 1.1));
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.6);
+sun.position.set(18, 30, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 90 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun);
+
+new GLTFLoader().load(MODEL_URL, (gltf) => {
+  const root = gltf.scene;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.name.startsWith("GlassOrb")) {
+      o.material = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff, metalness: 0, roughness: 0.03,
+        transmission: 1, thickness: 0.6, ior: 1.45,
+        clearcoat: 1, clearcoatRoughness: 0.02,
+        specularIntensity: 1, envMapIntensity: 1.4,
+      });
+      o.renderOrder = 10;
+      return;
+    }
+    o.castShadow = !o.name.startsWith("Ocean");
+    o.receiveShadow = true;
+  });
+
+  // centre the globe on the origin and frame it
+  const box = new THREE.Box3().setFromObject(root);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  root.position.sub(sphere.center);
+  scene.add(root);
+  sun.target.position.set(0, 0, 0);
+  scene.add(sun.target);
+
+  const r = sphere.radius;
+  controls.target.set(0, r * 0.05, 0);
+  controls.minDistance = r * 1.5;
+  controls.maxDistance = r * 5;
+  camera.position.set(0, r * 0.6, r * 2.7);
+  camera.near = r * 0.05; camera.far = r * 20; camera.updateProjectionMatrix();
+  document.getElementById("loading").hidden = true;
+}, undefined, (err) => {
+  document.getElementById("loading").textContent = "The globe model could not load. Make sure island_orb.glb sits next to this page and the page is served over http(s).";
+  console.error(err);
+});
+
+// pause the idle spin while the visitor drags, resume a few seconds later
+let resumeTimer;
+const hint = document.getElementById("hint");
+controls.addEventListener("start", () => {
+  controls.autoRotate = false;
+  hint.classList.add("faded");
+  clearTimeout(resumeTimer);
+});
+controls.addEventListener("end", () => {
+  if (reduceMotion) return;
+  resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 4000);
+});
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w / h < 0.8 ? 50 : 35;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
