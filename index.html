@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700&display=swap">
 <style>
-  /* Layout: one full-screen stage; the globe fills it, a small caption floats top-left, a hint pill bottom-center */
+  /* Layout: one full-screen stage; caption top-left, score top-right, hint pill bottom-center, scope button bottom-right */
   :root {
     --sky-top: #8fd3ff;
     --sky-bottom: #e9f8ff;
@@ -16,18 +16,22 @@
     --ink-soft: #3d6680;
     --pill: rgba(255, 255, 255, 0.72);
     --pill-edge: rgba(16, 50, 74, 0.12);
+    --accent: #e2531f;
+    --accent-ink: #ffffff;
     --font-display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
     --font-body: "Nunito", system-ui, -apple-system, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --sky-top: #0b1b3a; --sky-bottom: #24467a; --ink: #eaf6ff; --ink-soft: #a9c8e6;
-      --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16); color-scheme: dark;
+      --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16);
+      --accent: #ff7a45; --accent-ink: #1a0d06; color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
     --sky-top: #0b1b3a; --sky-bottom: #24467a; --ink: #eaf6ff; --ink-soft: #a9c8e6;
-    --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16); color-scheme: dark;
+    --pill: rgba(10, 24, 48, 0.66); --pill-edge: rgba(234, 246, 255, 0.16);
+    --accent: #ff7a45; --accent-ink: #1a0d06; color-scheme: dark;
   }
   html, body { height: 100%; margin: 0; }
   body {
@@ -36,49 +40,125 @@
     font-family: var(--font-body);
     overflow: hidden;
   }
+  [hidden] { display: none !important; }
   .stage { position: fixed; inset: 0; }
   .stage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   .stage canvas:active { cursor: grabbing; }
+  body.scoped .stage canvas { cursor: none; }
   .stage canvas:focus-visible { outline: 3px solid var(--ink-soft); outline-offset: -3px; }
+
   .caption {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 20px);
     left: max(16px, env(safe-area-inset-left, 0px));
     right: max(16px, env(safe-area-inset-right, 0px));
-    pointer-events: none;
+    pointer-events: none; z-index: 3;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;
   }
   .caption h1 {
     margin: 0; font-family: var(--font-display); font-weight: 600;
     font-size: clamp(1.5rem, 4vw, 2.25rem); letter-spacing: 0.01em; text-wrap: balance;
   }
   .caption p { margin: 4px 0 0; color: var(--ink-soft); font-size: 0.95rem; }
-  .hint {
-    position: fixed; left: 50%; transform: translateX(-50%);
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  .pill {
     padding: 8px 16px; border-radius: 999px;
     background: var(--pill); border: 1px solid var(--pill-edge);
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     font-weight: 700; font-size: 0.85rem; white-space: nowrap;
-    transition: opacity 0.6s;
+  }
+  .score { font-variant-numeric: tabular-nums; position: relative; z-index: 3; }
+  .score strong { font-family: var(--font-display); font-size: 1.05rem; }
+  .hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    transition: opacity 0.6s; z-index: 3; max-width: calc(100vw - 200px); overflow: hidden; text-overflow: ellipsis;
   }
   .hint.faded { opacity: 0.35; }
+  .scope-btn {
+    position: fixed; z-index: 3;
+    right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 16px; border-radius: 999px; border: 0;
+    background: var(--accent); color: var(--accent-ink);
+    font: 600 1rem var(--font-display); cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+  .scope-btn svg { width: 20px; height: 20px; }
+  .scope-btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .scope-btn[aria-pressed="true"] { background: var(--pill); color: var(--ink); border: 1px solid var(--pill-edge); }
+
+  /* sniper scope: dark mask with a round hole that follows the pointer */
+  .scope {
+    --x: 50vw; --y: 50vh; --r: 160px;
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    background: radial-gradient(circle at var(--x) var(--y), transparent var(--r), rgba(3, 6, 10, 0.93) calc(var(--r) + 2px));
+  }
+  .scope svg {
+    position: absolute; left: calc(var(--x) - var(--r)); top: calc(var(--y) - var(--r));
+    width: calc(var(--r) * 2); height: calc(var(--r) * 2); overflow: visible;
+  }
+  .scope.kick svg { animation: kick 0.22s ease-out; }
+  @keyframes kick { 0% { transform: translateY(0); } 25% { transform: translateY(-14px) rotate(-1.5deg); } 100% { transform: translateY(0); } }
+
   .loading {
     position: fixed; inset: 0; display: grid; place-items: center;
     font-family: var(--font-display); font-size: 1.1rem; color: var(--ink-soft);
     pointer-events: none;
   }
-  [hidden] { display: none !important; }
-  @media (prefers-reduced-motion: reduce) { .hint { transition: none; } }
+  @media (max-width: 860px) { .hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); max-width: calc(100vw - 32px); } }
+  @media (prefers-reduced-motion: reduce) { .hint { transition: none; } .scope.kick svg { animation: none; } }
 </style>
 </head>
 <body>
 <div class="stage" id="stage"></div>
 <div class="caption">
-  <h1>Monkey Island Globe</h1>
-  <p>A palm-tree island in a glass orb</p>
+  <div>
+    <h1>Monkey Island Globe</h1>
+    <p>Shoot down coconuts and the monkey will eat them</p>
+  </div>
+  <div class="pill score" aria-live="polite">Coconuts eaten: <strong id="score">0</strong></div>
 </div>
+
+<div class="scope" id="scope" hidden>
+  <svg viewBox="-100 -100 200 200" aria-hidden="true">
+    <defs>
+      <radialGradient id="lens" r="0.5" cx="0.5" cy="0.5">
+        <stop offset="0.72" stop-color="#000" stop-opacity="0"/>
+        <stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+      </radialGradient>
+    </defs>
+    <circle r="100" fill="url(#lens)"/>
+    <circle r="99" fill="none" stroke="#05080c" stroke-width="3"/>
+    <g stroke="#05080c" stroke-linecap="butt">
+      <line x1="-100" y1="0" x2="-55" y2="0" stroke-width="4"/>
+      <line x1="55" y1="0" x2="100" y2="0" stroke-width="4"/>
+      <line x1="0" y1="55" x2="0" y2="100" stroke-width="4"/>
+      <line x1="0" y1="-100" x2="0" y2="-55" stroke-width="4"/>
+      <line x1="-55" y1="0" x2="-6" y2="0" stroke-width="0.9"/>
+      <line x1="6" y1="0" x2="55" y2="0" stroke-width="0.9"/>
+      <line x1="0" y1="-55" x2="0" y2="-6" stroke-width="0.9"/>
+      <line x1="0" y1="6" x2="0" y2="55" stroke-width="0.9"/>
+    </g>
+    <g fill="#05080c">
+      <circle cx="-15" r="1.4"/><circle cx="-30" r="1.4"/><circle cx="-45" r="1.4"/>
+      <circle cx="15" r="1.4"/><circle cx="30" r="1.4"/><circle cx="45" r="1.4"/>
+      <circle cy="15" r="1.4"/><circle cy="30" r="1.4"/><circle cy="45" r="1.4"/>
+      <circle cy="-15" r="1.4"/><circle cy="-30" r="1.4"/><circle cy="-45" r="1.4"/>
+    </g>
+    <circle r="1.8" fill="#ff2a1a"/>
+  </svg>
+</div>
+
 <div class="loading" id="loading">Filling the globe…</div>
-<div class="hint" id="hint">Drag to spin · scroll or pinch to zoom</div>
+<div class="pill hint" id="hint">Drag to spin · scroll or pinch to zoom</div>
+<button class="scope-btn" id="scopeBtn" type="button" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <circle cx="12" cy="12" r="8"/><line x1="12" y1="1" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="23"/>
+    <line x1="1" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="23" y2="12"/>
+  </svg>
+  <span id="scopeLabel">Scope</span>
+</button>
 
 <script type="importmap">
 { "imports": {
@@ -94,8 +174,15 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const MODEL_URL = "island_orb.glb";
 const stage = document.getElementById("stage");
+const hint = document.getElementById("hint");
+const scopeEl = document.getElementById("scope");
+const scopeBtn = document.getElementById("scopeBtn");
+const scoreEl = document.getElementById("score");
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const rand = (a, b) => a + Math.random() * (b - a);
+const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
+// ---------- renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -112,6 +199,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500);
+let baseFov = 35;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
@@ -130,6 +218,17 @@ Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, n
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 scene.add(sun);
+
+// ---------- shared helpers that need the loaded model ----------
+let model = null, island = null, monkey = null;
+const coconuts = [];
+const groundRay = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0);
+function groundAt(x, z) {
+  groundRay.set(model.localToWorld(new THREE.Vector3(x, 60, z)), DOWN);
+  const hit = groundRay.intersectObject(island, true)[0];
+  return hit ? model.worldToLocal(hit.point).y : 0;
+}
 
 new GLTFLoader().load(MODEL_URL, (gltf) => {
   const root = gltf.scene;
@@ -156,6 +255,19 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   scene.add(root);
   sun.target.position.set(0, 0, 0);
   scene.add(sun.target);
+  scene.updateMatrixWorld(true);
+
+  model = root;
+  island = root.getObjectByName("Island");
+  root.traverse((o) => {
+    if (!o.isMesh || !o.name.startsWith("Coconut_")) return;
+    o.geometry.computeBoundingSphere();
+    coconuts.push({
+      mesh: o, r: o.geometry.boundingSphere.radius,
+      home: o.position.clone(), homeQuat: o.quaternion.clone(),
+      state: "hanging", vel: new THREE.Vector3(), timer: 0,
+    });
+  });
   monkey = setupMonkey(root);
 
   const r = sphere.radius;
@@ -170,62 +282,80 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   console.error(err);
 });
 
-// pause the idle spin while the visitor drags, resume a few seconds later
-let resumeTimer;
-const hint = document.getElementById("hint");
-controls.addEventListener("start", () => {
-  controls.autoRotate = false;
-  hint.classList.add("faded");
-  clearTimeout(resumeTimer);
-});
-controls.addEventListener("end", () => {
-  if (reduceMotion) return;
-  resumeTimer = setTimeout(() => { controls.autoRotate = true; }, 4000);
-});
-
-function resize() {
-  const w = stage.clientWidth, h = stage.clientHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.fov = w / h < 0.8 ? 50 : 35;
-  camera.updateProjectionMatrix();
+// ---------- coconuts: hang, fall, bounce, get eaten, grow back ----------
+const REGROW_DELAY = 15;
+function updateCoconuts(dt) {
+  for (const c of coconuts) {
+    const p = c.mesh.position;
+    if (c.state === "falling") {
+      c.vel.y -= 9.8 * dt;
+      p.addScaledVector(c.vel, dt);
+      c.mesh.rotation.x += dt * 7; c.mesh.rotation.z += dt * 4;
+      const floor = Math.max(groundAt(p.x, p.z), 0.1) + c.r * 0.8;
+      if (p.y <= floor) {
+        p.y = floor;
+        if (Math.abs(c.vel.y) > 2) { c.vel.y = -c.vel.y * 0.35; c.vel.x *= 0.6; c.vel.z *= 0.6; }
+        else { c.state = "landed"; c.vel.set(0, 0, 0); }
+      }
+    } else if (c.state === "gone") {
+      c.timer -= dt;
+      if (c.timer <= 0) {
+        c.state = "regrow";
+        p.copy(c.home); c.mesh.quaternion.copy(c.homeQuat);
+        c.mesh.scale.setScalar(0.01); c.mesh.visible = true;
+      }
+    } else if (c.state === "regrow") {
+      const s = Math.min(1, c.mesh.scale.x + dt * 0.5);
+      c.mesh.scale.setScalar(s);
+      if (s >= 1) c.state = "hanging";
+    }
+  }
 }
-addEventListener("resize", resize);
-resize();
 
-// ---------- the monkey: walks the beach, stops now and then to wave ----------
-// Coastline radius, same formula used to build the island in Blender.
+// little burst of leaf bits where a shot lands
+const bits = [];
+const bitGeo = new THREE.IcosahedronGeometry(0.07, 0);
+const bitMats = [new THREE.MeshStandardMaterial({ color: 0x3fae22 }), new THREE.MeshStandardMaterial({ color: 0x6b3a12 })];
+function burst(at) {
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.Mesh(bitGeo, bitMats[i % 2]);
+    m.position.copy(at);
+    model.add(m);
+    bits.push({ m, v: new THREE.Vector3(rand(-3, 3), rand(1, 4), rand(-3, 3)), life: 0.8 });
+  }
+}
+function updateBits(dt) {
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i];
+    b.life -= dt; b.v.y -= 9.8 * dt;
+    b.m.position.addScaledVector(b.v, dt);
+    b.m.scale.setScalar(Math.max(0.01, b.life / 0.8));
+    if (b.life <= 0) { model.remove(b.m); bits.splice(i, 1); }
+  }
+}
+
+// ---------- the monkey: walks the beach, waves, fetches and eats coconuts ----------
 const coastRadius = (th) => 10 * (1 + 0.10 * Math.sin(3 * th + 0.5) + 0.05 * Math.sin(5 * th + 1.3) + 0.03 * Math.sin(7 * th));
-const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-const rand = (a, b) => a + Math.random() * (b - a);
-let monkey = null;
 
 function setupMonkey(root) {
   const node = root.getObjectByName("MonkeyRoot");
-  const island = root.getObjectByName("Island");
   if (!node || !island) return null;
   const part = (n) => root.getObjectByName(n);
   const legL = part("MonkeyLegL"), legR = part("MonkeyLegR");
   const armL = part("MonkeyArmL"), armR = part("MonkeyArmR");
   const tail = part("MonkeyTail"), body = part("MonkeyBody");
-  const parent = node.parent;
-  scene.updateMatrixWorld(true);
+  const HAND = new THREE.Vector3(0.10, -0.43, 0.03);   // right hand, in the arm's own space
 
-  // Sample a loop around the beach and drop each point onto the sand.
-  const ray = new THREE.Raycaster();
-  const down = new THREE.Vector3(0, -1, 0);
+  // a loop around the beach, dropped onto the sand
   const N = 720, BEACH = 0.89, pts = [], cum = [0];
   for (let i = 0; i < N; i++) {
     const th = (i / N) * Math.PI * 2;
     const r = coastRadius(th) * BEACH;
     const x = r * Math.cos(th), z = -r * Math.sin(th);   // Blender (x, y) -> glTF (x, -y)
-    ray.set(parent.localToWorld(new THREE.Vector3(x, 60, z)), down);
-    const hit = ray.intersectObject(island, true)[0];
-    pts.push(new THREE.Vector3(x, hit ? parent.worldToLocal(hit.point.clone()).y : 0.3, z));
+    pts.push(new THREE.Vector3(x, groundAt(x, z), z));
   }
   for (let i = 1; i <= N; i++) cum.push(cum[i - 1] + pts[i - 1].distanceTo(pts[i % N]));
   const loop = cum[N];
-
   function sample(d) {
     d = ((d % loop) + loop) % loop;
     let lo = 0, hi = N;
@@ -234,55 +364,218 @@ function setupMonkey(root) {
     const t = (d - cum[lo]) / (cum[lo + 1] - cum[lo]);
     return { pos: a.clone().lerp(b, t), dir: b.clone().sub(a).normalize() };
   }
+  function nearestIndex(p) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < N; i += 4) { const d = (pts[i].x - p.x) ** 2 + (pts[i].z - p.z) ** 2; if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
 
-  const SPEED = 1.3;          // metres per second
-  const STRIDE = 1.1;         // metres per full step cycle
-  let dist = 0, phase = 0, yaw = 0;
-  let state = "walk", timer = rand(5, 9);
-  let walkW = 1, waveW = 0, time = 0;
-  const camLocal = new THREE.Vector3();
+  const SPEED = 1.3, RUN = 2.2, STRIDE = 1.1, EAT_TIME = 3.6;
+  let dist = 0, phase = 0, yaw = 0, time = 0;
+  let state = "walk", timer = rand(5, 9), target = null;
+  let walkW = 1, waveW = 0, eatW = 0;
+  const pos = sample(0).pos;
+  const camLocal = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const yawToCamera = () => {
+    model.worldToLocal(camLocal.copy(camera.position));
+    return Math.atan2(camLocal.x - pos.x, camLocal.z - pos.z);
+  };
+  // move straight toward a point; returns true on arrival
+  function stepToward(goal, speed, dt, stopAt) {
+    tmp.set(goal.x - pos.x, 0, goal.z - pos.z);
+    const d = tmp.length();
+    if (d <= stopAt) return { arrived: true, yaw: Math.atan2(tmp.x, tmp.z) };
+    tmp.divideScalar(d);
+    const step = Math.min(speed * dt, d - stopAt);
+    pos.x += tmp.x * step; pos.z += tmp.z * step;
+    pos.y = groundAt(pos.x, pos.z);
+    return { arrived: false, yaw: Math.atan2(tmp.x, tmp.z), moved: step };
+  }
 
   return {
     update(dt) {
-      time += dt;
-      timer -= dt;
-      if (state === "walk" && timer <= 0) { state = "wave"; timer = rand(2.4, 3.4); }
-      else if (state === "wave" && timer <= 0) { state = "walk"; timer = rand(6, 11); }
+      time += dt; timer -= dt;
+      let faceYaw = yaw, moved = 0;
 
-      const walking = state === "walk";
-      walkW += ((walking ? 1 : 0) - walkW) * Math.min(1, dt * 6);
-      waveW += ((walking ? 0 : 1) - waveW) * Math.min(1, dt * 5);
-
-      dist += SPEED * walkW * dt;
-      phase += (SPEED * walkW * dt / STRIDE) * Math.PI * 2;
-      const { pos, dir } = sample(dist);
-
-      // face along the path while walking, toward the viewer while waving
-      let targetYaw = Math.atan2(dir.x, dir.z);
-      if (!walking) {
-        parent.worldToLocal(camLocal.copy(camera.position));
-        targetYaw = Math.atan2(camLocal.x - pos.x, camLocal.z - pos.z);
+      // drop whatever it is doing (unless already busy with a coconut) when one lands
+      if (state === "walk" || state === "wave" || state === "return") {
+        const c = coconuts.find((c) => c.state === "landed");
+        if (c) { c.state = "claimed"; target = c; state = "fetch"; }
       }
-      yaw += angleDiff(yaw, targetYaw) * Math.min(1, dt * 5);
-      node.rotation.set(0, yaw, 0);
+
+      if (state === "walk") {
+        if (timer <= 0) { state = "wave"; timer = rand(2.4, 3.4); }
+        dist += SPEED * dt; moved = SPEED * dt;
+        const s = sample(dist);
+        pos.copy(s.pos);
+        faceYaw = Math.atan2(s.dir.x, s.dir.z);
+      } else if (state === "wave") {
+        if (timer <= 0) { state = "walk"; timer = rand(6, 11); }
+        faceYaw = yawToCamera();
+      } else if (state === "fetch") {
+        const r = stepToward(target.mesh.position, RUN, dt, 0.75);
+        faceYaw = r.yaw; moved = r.moved || 0;
+        if (r.arrived) { state = "eat"; timer = EAT_TIME; target.state = "held"; }
+      } else if (state === "eat") {
+        faceYaw = yawToCamera();
+        if (timer <= 0) {
+          target.state = "gone"; target.timer = REGROW_DELAY; target.mesh.visible = false;
+          scoreEl.textContent = String(Number(scoreEl.textContent) + 1);
+          target = null; state = "return";
+        }
+      } else if (state === "return") {
+        const i = nearestIndex(pos);
+        const r = stepToward(pts[i], SPEED, dt, 0.2);
+        faceYaw = r.yaw; moved = r.moved || 0;
+        if (r.arrived) { state = "walk"; dist = cum[i]; timer = rand(4, 8); }
+      }
+
+      const k = (v) => Math.min(1, dt * v);
+      walkW += ((moved > 0 ? 1 : 0) - walkW) * k(8);
+      waveW += ((state === "wave" ? 1 : 0) - waveW) * k(5);
+      eatW += ((state === "eat" ? 1 : 0) - eatW) * k(6);
+      phase += (moved / STRIDE) * Math.PI * 2;
+      yaw += angleDiff(yaw, faceYaw) * k(6);
 
       const s = Math.sin(phase);
-      node.position.set(pos.x, pos.y + Math.abs(s) * 0.12 * walkW, pos.z);
+      node.position.set(pos.x, pos.y + Math.abs(s) * 0.12 * walkW + eatW * 0.03 * Math.abs(Math.sin(time * 14)), pos.z);
+      node.rotation.set(0, yaw, 0);
       legL.rotation.x = s * 0.6 * walkW;
       legR.rotation.x = -s * 0.6 * walkW;
       armL.rotation.x = -s * 0.5 * walkW;
-      armR.rotation.x = s * 0.5 * walkW;
-      armR.rotation.z = waveW * (2.5 + 0.35 * Math.sin(time * 10));
+      armR.rotation.x = s * 0.5 * walkW + eatW * (-2.2 + 0.2 * Math.sin(time * 14));
+      armR.rotation.z = waveW * (2.5 + 0.35 * Math.sin(time * 10)) - eatW * 0.6;
       body.rotation.z = s * 0.05 * walkW + waveW * 0.08 * Math.sin(time * 5);
       tail.rotation.z = Math.sin(time * 3) * 0.25;
+
+      // a held coconut sits in the right hand and shrinks bite by bite
+      if (target && target.state === "held") {
+        node.updateMatrixWorld(true);
+        model.worldToLocal(armR.localToWorld(target.mesh.position.copy(HAND)));
+        const bites = Math.floor((1 - Math.max(timer, 0) / EAT_TIME) * 5);
+        target.mesh.scale.setScalar(Math.max(0.05, 1 - bites / 5));
+      }
     },
   };
 }
 
+// ---------- sniper scope ----------
+let scoped = false, pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+const HINT_ORBIT = "Drag to spin · scroll or pinch to zoom";
+const HINT_SCOPE = "Click a coconut to shoot it down · drag to turn · Esc lowers the scope";
+function setScope(on) {
+  scoped = on;
+  scopeEl.hidden = !on;
+  document.body.classList.toggle("scoped", on);
+  scopeBtn.setAttribute("aria-pressed", String(on));
+  document.getElementById("scopeLabel").textContent = on ? "Lower scope" : "Scope";
+  hint.textContent = on ? HINT_SCOPE : HINT_ORBIT;
+  hint.classList.remove("faded");
+  controls.autoRotate = !on && !reduceMotion;
+  controls.rotateSpeed = on ? 0.35 : 1;
+  placeScope();
+}
+function placeScope() {
+  const r = Math.round(Math.min(innerWidth, innerHeight) * 0.26);
+  scopeEl.style.setProperty("--r", r + "px");
+  scopeEl.style.setProperty("--x", pointer.x + "px");
+  scopeEl.style.setProperty("--y", pointer.y + "px");
+}
+scopeBtn.addEventListener("click", () => setScope(!scoped));
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && scoped) setScope(false);
+});
+addEventListener("pointermove", (e) => {
+  pointer = { x: e.clientX, y: e.clientY };
+  if (scoped) placeScope();
+});
+
+let audio;
+function shotSound() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const len = Math.floor(0.25 * audio.sampleRate);
+    const buf = audio.createBuffer(1, len, audio.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+    const src = audio.createBufferSource(); src.buffer = buf;
+    const filter = audio.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 1600;
+    const gain = audio.createGain(); gain.gain.value = 0.45;
+    src.connect(filter).connect(gain).connect(audio.destination);
+    src.start();
+  } catch { /* sound is optional */ }
+}
+
+const aimRay = new THREE.Raycaster(), ndc = new THREE.Vector2(), wp = new THREE.Vector3();
+function shoot(x, y) {
+  if (!model) return;
+  shotSound();
+  scopeEl.classList.remove("kick"); void scopeEl.offsetWidth; scopeEl.classList.add("kick");
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+  aimRay.setFromCamera(ndc, camera);
+  let best = null, bestDist = Infinity;
+  for (const c of coconuts) {
+    if (c.state !== "hanging") continue;
+    c.mesh.getWorldPosition(wp);
+    const tol = c.r * 2.4;
+    if (aimRay.ray.distanceSqToPoint(wp) < tol * tol) {
+      const along = wp.distanceTo(camera.position);
+      if (along < bestDist) { bestDist = along; best = c; }
+    }
+  }
+  if (best) {
+    best.state = "falling";
+    best.vel.set(rand(-1.2, 1.2), 1.5, rand(-1.2, 1.2));
+    burst(best.mesh.position);
+  }
+}
+
+// a quick click (not a drag) fires while the scope is up
+let press = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { press = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (scoped && press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6 && performance.now() - press.t < 500) {
+    pointer = { x: e.clientX, y: e.clientY }; placeScope();
+    shoot(e.clientX, e.clientY);
+  }
+  press = null;
+});
+
+// pause the idle spin while the visitor drags, resume a few seconds later
+let resumeTimer;
+controls.addEventListener("start", () => {
+  controls.autoRotate = false;
+  hint.classList.add("faded");
+  clearTimeout(resumeTimer);
+});
+controls.addEventListener("end", () => {
+  if (reduceMotion || scoped) return;
+  resumeTimer = setTimeout(() => { if (!scoped) controls.autoRotate = true; }, 4000);
+});
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  baseFov = w / h < 0.8 ? 50 : 35;
+  camera.updateProjectionMatrix();
+  if (scoped) placeScope();
+}
+addEventListener("resize", resize);
+resize();
+
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (monkey && !reduceMotion) monkey.update(dt);
+  // the scope magnifies about 2.5x
+  const targetFov = scoped ? baseFov * 0.4 : baseFov;
+  if (Math.abs(camera.fov - targetFov) > 0.01) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+    camera.updateProjectionMatrix();
+  }
+  if (model) { updateCoconuts(dt); updateBits(dt); }
+  if (monkey) monkey.update(dt);
   controls.update();
   renderer.render(scene, camera);
 });
