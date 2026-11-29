@@ -548,7 +548,7 @@ function squishSound() {
     noise(0.3, (t) => Math.pow(1 - t, 2) * (0.6 + 0.4 * Math.sin(t * 60)), "bandpass", 500, 1.2, 0.9, 0.04);
   } catch { /* sound is optional */ }
 }
-// the monkey says "Yummy!" in a high, squeaky voice (the browser's built-in speech)
+// the monkey says "Yum!" in a high, squeaky voice (the browser's built-in speech)
 let monkeyVoice = null;
 function pickVoice() {
   const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
@@ -559,7 +559,7 @@ if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener?.("v
 function yummySound() {
   try {
     if (!window.speechSynthesis) return;
-    const u = new SpeechSynthesisUtterance("Yummy!");
+    const u = new SpeechSynthesisUtterance("Yum!");
     if (monkeyVoice) u.voice = monkeyVoice;
     u.pitch = 2; u.rate = 1.1; u.volume = 1;
     speechSynthesis.cancel();
