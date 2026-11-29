@@ -115,9 +115,9 @@
 <div class="caption">
   <div>
     <h1>Monkey Island Globe</h1>
-    <p>Shoot down coconuts and the monkey will eat them</p>
+    <p>Shoot down bananas and the monkey will eat them</p>
   </div>
-  <div class="pill score" aria-live="polite">Coconuts eaten: <strong id="score">0</strong></div>
+  <div class="pill score" aria-live="polite">Bananas eaten: <strong id="score">0</strong></div>
 </div>
 
 <div class="scope" id="scope" hidden>
@@ -221,7 +221,7 @@ scene.add(sun);
 
 // ---------- shared helpers that need the loaded model ----------
 let model = null, island = null, monkey = null;
-const coconuts = [];
+const bananas = [];
 const groundRay = new THREE.Raycaster();
 const DOWN = new THREE.Vector3(0, -1, 0);
 function groundAt(x, z) {
@@ -260,10 +260,12 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   model = root;
   island = root.getObjectByName("Island");
   root.traverse((o) => {
-    if (!o.isMesh || !o.name.startsWith("Coconut_")) return;
-    o.geometry.computeBoundingSphere();
-    coconuts.push({
-      mesh: o, r: o.geometry.boundingSphere.radius,
+    // one node per banana (its yellow body and brown tips load as child meshes)
+    if (o.parent !== root || !o.name.startsWith("Banana_")) return;
+    const size = new THREE.Box3().setFromObject(o).getBoundingSphere(new THREE.Sphere()).radius;
+    o.rotation.order = "YXZ";
+    bananas.push({
+      mesh: o, r: size, thick: 0.38,
       home: o.position.clone(), homeQuat: o.quaternion.clone(),
       state: "hanging", vel: new THREE.Vector3(), timer: 0,
     });
@@ -282,20 +284,21 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   console.error(err);
 });
 
-// ---------- coconuts: hang, fall, bounce, get eaten, grow back ----------
+// ---------- bananas: hang, fall, bounce, get eaten, grow back ----------
 const REGROW_DELAY = 15;
-function updateCoconuts(dt) {
-  for (const c of coconuts) {
+const BANANA_HALF = 1.575;   // half the banana's length, in metres
+function updateBananas(dt) {
+  for (const c of bananas) {
     const p = c.mesh.position;
     if (c.state === "falling") {
       c.vel.y -= 9.8 * dt;
       p.addScaledVector(c.vel, dt);
       c.mesh.rotation.x += dt * 7; c.mesh.rotation.z += dt * 4;
-      const floor = Math.max(groundAt(p.x, p.z), 0.1) + c.r * 0.8;
+      const floor = Math.max(groundAt(p.x, p.z), 0.1) + c.thick;
       if (p.y <= floor) {
         p.y = floor;
-        if (Math.abs(c.vel.y) > 2) { c.vel.y = -c.vel.y * 0.35; c.vel.x *= 0.6; c.vel.z *= 0.6; }
-        else { c.state = "landed"; c.vel.set(0, 0, 0); }
+        if (Math.abs(c.vel.y) > 2) { c.vel.y = -c.vel.y * 0.3; c.vel.x *= 0.5; c.vel.z *= 0.5; }
+        else { c.state = "landed"; c.vel.set(0, 0, 0); c.mesh.rotation.set(Math.PI / 2, rand(0, Math.PI * 2), 0); }
       }
     } else if (c.state === "gone") {
       c.timer -= dt;
@@ -315,7 +318,7 @@ function updateCoconuts(dt) {
 // little burst of leaf bits where a shot lands
 const bits = [];
 const bitGeo = new THREE.IcosahedronGeometry(0.07, 0);
-const bitMats = [new THREE.MeshStandardMaterial({ color: 0x3fae22 }), new THREE.MeshStandardMaterial({ color: 0x6b3a12 })];
+const bitMats = [new THREE.MeshStandardMaterial({ color: 0x3fae22 }), new THREE.MeshStandardMaterial({ color: 0xffd23a })];
 function burst(at) {
   for (let i = 0; i < 12; i++) {
     const m = new THREE.Mesh(bitGeo, bitMats[i % 2]);
@@ -334,7 +337,7 @@ function updateBits(dt) {
   }
 }
 
-// ---------- the monkey: walks the beach, waves, fetches and eats coconuts ----------
+// ---------- the monkey: walks the beach, waves, fetches and eats bananas ----------
 const coastRadius = (th) => 10 * (1 + 0.10 * Math.sin(3 * th + 0.5) + 0.05 * Math.sin(5 * th + 1.3) + 0.03 * Math.sin(7 * th));
 
 function setupMonkey(root) {
@@ -370,9 +373,10 @@ function setupMonkey(root) {
     return best;
   }
 
-  const SPEED = 1.3, RUN = 2.2, STRIDE = 1.1, EAT_TIME = 3.6;
+  const SPEED = 1.3, RUN = 3.2, STRIDE = 1.1, EAT_TIME = 3.6;
   let dist = 0, phase = 0, yaw = 0, time = 0;
-  let state = "walk", timer = rand(5, 9), target = null;
+  let state = "walk", timer = rand(5, 9), target = null, lastBites = -1, returnIndex = 0;
+  const startReturn = () => { state = "return"; timer = 0; returnIndex = nearestIndex(pos); };
   let walkW = 1, waveW = 0, eatW = 0;
   const pos = sample(0).pos;
   const camLocal = new THREE.Vector3(), tmp = new THREE.Vector3();
@@ -393,14 +397,16 @@ function setupMonkey(root) {
   }
 
   return {
+    get state() { return state; },
+    get position() { return pos; },
     update(dt) {
       time += dt; timer -= dt;
       let faceYaw = yaw, moved = 0;
 
-      // drop whatever it is doing (unless already busy with a coconut) when one lands
+      // drop whatever it is doing (unless already busy with a banana) when one lands
       if (state === "walk" || state === "wave" || state === "return") {
-        const c = coconuts.find((c) => c.state === "landed");
-        if (c) { c.state = "claimed"; target = c; state = "fetch"; }
+        const c = bananas.find((c) => c.state === "landed");
+        if (c) { c.state = "claimed"; target = c; state = "fetch"; timer = 0; }
       }
 
       if (state === "walk") {
@@ -413,21 +419,25 @@ function setupMonkey(root) {
         if (timer <= 0) { state = "walk"; timer = rand(6, 11); }
         faceYaw = yawToCamera();
       } else if (state === "fetch") {
-        const r = stepToward(target.mesh.position, RUN, dt, 0.75);
+        const r = stepToward(target.mesh.position, RUN, dt, 0.9);
         faceYaw = r.yaw; moved = r.moved || 0;
-        if (r.arrived) { state = "eat"; timer = EAT_TIME; target.state = "held"; }
+        if (r.arrived) { state = "eat"; timer = EAT_TIME; target.state = "held"; lastBites = -1; target.mesh.rotation.set(0, 0, 0); }
+        else if (timer < -25) {           // could not reach it: give up, it grows back later
+          target.state = "gone"; target.timer = REGROW_DELAY; target.mesh.visible = false;
+          target = null; startReturn();
+        }
       } else if (state === "eat") {
         faceYaw = yawToCamera();
         if (timer <= 0) {
           target.state = "gone"; target.timer = REGROW_DELAY; target.mesh.visible = false;
           scoreEl.textContent = String(Number(scoreEl.textContent) + 1);
-          target = null; state = "return";
+          target = null; startReturn();
         }
       } else if (state === "return") {
-        const i = nearestIndex(pos);
-        const r = stepToward(pts[i], SPEED, dt, 0.2);
+        // head back to the beach, then pick up the lap where it rejoins it
+        const r = stepToward(pts[returnIndex], SPEED, dt, 0.25);
         faceYaw = r.yaw; moved = r.moved || 0;
-        if (r.arrived) { state = "walk"; dist = cum[i]; timer = rand(4, 8); }
+        if (r.arrived || timer < -20) { state = "walk"; dist = cum[returnIndex]; timer = rand(4, 8); }
       }
 
       const k = (v) => Math.min(1, dt * v);
@@ -448,12 +458,17 @@ function setupMonkey(root) {
       body.rotation.z = s * 0.05 * walkW + waveW * 0.08 * Math.sin(time * 5);
       tail.rotation.z = Math.sin(time * 3) * 0.25;
 
-      // a held coconut sits in the right hand and shrinks bite by bite
+      // a held banana sits in the right hand and shrinks bite by bite
       if (target && target.state === "held") {
         node.updateMatrixWorld(true);
-        model.worldToLocal(armR.localToWorld(target.mesh.position.copy(HAND)));
         const bites = Math.floor((1 - Math.max(timer, 0) / EAT_TIME) * 5);
-        target.mesh.scale.setScalar(Math.max(0.05, 1 - bites / 5));
+        if (lastBites < 0) yummySound();
+        lastBites = bites;
+        const size = Math.max(0.05, 1 - bites / 5);
+        target.mesh.scale.setScalar(size);
+        // the banana is taller than the monkey, so it sticks up out of the fist
+        model.worldToLocal(armR.localToWorld(target.mesh.position.copy(HAND)));
+        target.mesh.position.y += BANANA_HALF * size * 0.8;
       }
     },
   };
@@ -462,7 +477,7 @@ function setupMonkey(root) {
 // ---------- sniper scope ----------
 let scoped = false, pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 const HINT_ORBIT = "Drag to spin · scroll or pinch to zoom";
-const HINT_SCOPE = "Click a coconut to shoot it down · drag to turn · Esc lowers the scope";
+const HINT_SCOPE = "Click a banana to shoot it down · drag to turn · Esc lowers the scope";
 function setScope(on) {
   scoped = on;
   scopeEl.hidden = !on;
@@ -490,19 +505,64 @@ addEventListener("pointermove", (e) => {
   if (scoped) placeScope();
 });
 
+// ---------- sounds, synthesised so there are no audio files to host ----------
 let audio;
+function ctx() {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === "suspended") audio.resume();
+  return audio;
+}
+// a burst of noise shaped by `shape(t)` (t runs 0..1), sent through one filter
+function noise(seconds, shape, filterType, freq, q, volume, delay = 0) {
+  const a = ctx();
+  const len = Math.floor(seconds * a.sampleRate);
+  const buf = a.createBuffer(1, len, a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * shape(i / len);
+  const src = a.createBufferSource(); src.buffer = buf;
+  const filter = a.createBiquadFilter(); filter.type = filterType; filter.frequency.value = freq; filter.Q.value = q;
+  const gain = a.createGain(); gain.gain.value = volume;
+  src.connect(filter).connect(gain).connect(a.destination);
+  src.start(a.currentTime + delay);
+}
 function shotSound() {
+  try { noise(0.25, (t) => Math.pow(1 - t, 4), "lowpass", 1600, 0.7, 0.45); } catch { /* sound is optional */ }
+}
+// wet squelch: a falling, wobbling low tone under a muffled splat
+function squishSound() {
   try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    const len = Math.floor(0.25 * audio.sampleRate);
-    const buf = audio.createBuffer(1, len, audio.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
-    const src = audio.createBufferSource(); src.buffer = buf;
-    const filter = audio.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 1600;
-    const gain = audio.createGain(); gain.gain.value = 0.45;
-    src.connect(filter).connect(gain).connect(audio.destination);
-    src.start();
+    const a = ctx(), t0 = a.currentTime + 0.04;
+    const osc = a.createOscillator(); osc.type = "sine";
+    osc.frequency.setValueAtTime(420, t0);
+    osc.frequency.exponentialRampToValueAtTime(70, t0 + 0.32);
+    const wob = a.createOscillator(); wob.frequency.value = 28;
+    const wobGain = a.createGain(); wobGain.gain.value = 60;
+    wob.connect(wobGain).connect(osc.frequency);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+    osc.connect(g).connect(a.destination);
+    osc.start(t0); wob.start(t0); osc.stop(t0 + 0.4); wob.stop(t0 + 0.4);
+    noise(0.3, (t) => Math.pow(1 - t, 2) * (0.6 + 0.4 * Math.sin(t * 60)), "bandpass", 500, 1.2, 0.9, 0.04);
+  } catch { /* sound is optional */ }
+}
+// the monkey says "Yummy!" in a high, squeaky voice (the browser's built-in speech)
+let monkeyVoice = null;
+function pickVoice() {
+  const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  monkeyVoice = voices.find((v) => /^en/i.test(v.lang) && /child|junior|kid|samantha|karen|google us/i.test(v.name))
+    || voices.find((v) => /^en/i.test(v.lang)) || null;
+}
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener?.("voiceschanged", pickVoice); }
+function yummySound() {
+  try {
+    if (!window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance("Yummy!");
+    if (monkeyVoice) u.voice = monkeyVoice;
+    u.pitch = 2; u.rate = 1.1; u.volume = 1;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
   } catch { /* sound is optional */ }
 }
 
@@ -515,16 +575,17 @@ function shoot(x, y) {
   ndc.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
   aimRay.setFromCamera(ndc, camera);
   let best = null, bestDist = Infinity;
-  for (const c of coconuts) {
+  for (const c of bananas) {
     if (c.state !== "hanging") continue;
     c.mesh.getWorldPosition(wp);
-    const tol = c.r * 2.4;
+    const tol = c.r * 0.75;
     if (aimRay.ray.distanceSqToPoint(wp) < tol * tol) {
       const along = wp.distanceTo(camera.position);
       if (along < bestDist) { bestDist = along; best = c; }
     }
   }
   if (best) {
+    squishSound();
     best.state = "falling";
     best.vel.set(rand(-1.2, 1.2), 1.5, rand(-1.2, 1.2));
     burst(best.mesh.position);
@@ -574,7 +635,7 @@ renderer.setAnimationLoop(() => {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
   }
-  if (model) { updateCoconuts(dt); updateBits(dt); }
+  if (model) { updateBananas(dt); updateBits(dt); }
   if (monkey) monkey.update(dt);
   controls.update();
   renderer.render(scene, camera);
