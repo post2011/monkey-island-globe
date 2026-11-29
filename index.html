@@ -388,7 +388,8 @@ function setupMonkey(root) {
   function stepToward(goal, speed, dt, stopAt) {
     tmp.set(goal.x - pos.x, 0, goal.z - pos.z);
     const d = tmp.length();
-    if (d <= stopAt) return { arrived: true, yaw: Math.atan2(tmp.x, tmp.z) };
+    // small margin: stepping exactly to stopAt can leave it a rounding error short forever
+    if (d <= stopAt + 0.02) return { arrived: true, yaw: Math.atan2(tmp.x, tmp.z) };
     tmp.divideScalar(d);
     const step = Math.min(speed * dt, d - stopAt);
     pos.x += tmp.x * step; pos.z += tmp.z * step;
